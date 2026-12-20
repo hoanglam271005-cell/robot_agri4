@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RobotAgri4 — Giám sát vườn theo thời gian thực</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ============ TRUNG TÂM CẢNH BÁO (góc trên bên phải, cố định) ============ -->
+<div class="alert-center" id="alertCenter">
+  <button class="alert-bell" id="alertBellBtn" title="Cảnh báo">
+    <svg class="alert-bell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+      <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+    </svg>
+    <span class="alert-badge" id="alertBadge" style="display:none">0</span>
+  </button>
+
+  <div class="alert-panel" id="alertPanel">
+    <div class="alert-panel-header">
+      <span>Cảnh báo</span>
+      <button class="alert-panel-close" id="alertPanelClose" title="Đóng">×</button>
+    </div>
+    <div class="alert-panel-columns" id="alertPanelColumns">
+      <div class="alert-column">
+        <p class="alert-column-title">Sâu bệnh <span class="alert-column-count" id="diseaseAlertCount">0</span></p>
+        <div class="alert-column-body" id="diseaseAlertBody">
+          <p class="alert-empty">Chưa có cảnh báo.</p>
+        </div>
+      </div>
+      <div class="alert-column-divider"></div>
+      <div class="alert-column">
+        <p class="alert-column-title">Thổ nhưỡng <span class="alert-column-count" id="soilAlertCount">0</span></p>
+        <div class="alert-column-body" id="soilAlertBody">
+          <p class="alert-empty">Chưa có cảnh báo.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ THANH THÔNG BÁO: robot đang dừng ở ô có bệnh, chờ quyết định ============ -->
+<div class="mission-banner" id="missionBanner" style="display:none">
+  <span id="missionBannerText"></span>
+  <button type="button" class="mission-banner-btn" id="missionBannerBtn">Xem và quyết định</button>
+</div>
+
+<div class="app">
+
+  <!-- ============ SIDEBAR NAVIGATION ============ -->
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <p class="eyebrow">RobotAgri4 · Edge AI · WISE-IoT</p>
+      <h1>Giám sát vườn theo thời gian thực</h1>
+    </div>
+
+    <nav class="sidebar-nav">
+      <button class="nav-item active" data-target="view-overview">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 8V5a3 3 0 0 1 6 0v3"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/></svg>
+        Tổng quan
+      </button>
+      <button class="nav-item" data-target="view-health">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3C7 5 4 9 4 13c0 4 3.5 7 8 7s8-3 8-7c0-4-3-8-8-10z"/></svg>
+        Bản đồ sâu bệnh + khuyến nghị
+      </button>
+      <button class="nav-item" data-target="view-soil">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 16c3-2 5-2 8 0s5 2 8 0"/><path d="M3 11c3-2 5-2 8 0s5 2 8 0"/><path d="M3 21c3-2 5-2 8 0s5 2 8 0"/></svg>
+        Bản đồ thổ nhưỡng + dự đoán AI và học sâu LSTM
+      </button>
+      <button class="nav-item" data-target="view-ai-trend">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16"/><path d="M4 19V5"/><path d="M8 15l3-4 3 3 4-6"/></svg>
+        Biểu đồ chỉ số đất theo thời gian
+      </button>
+      <button class="nav-item" data-target="view-history">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>
+        Dữ liệu gần đây
+      </button>
+
+    </nav>
+
+    <div class="sidebar-status">
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText">Đang kết nối...</span>
+    </div>
+  </aside>
+
+  <!-- ============ NỘI DUNG ============ -->
+  <main class="content">
+
+    <!-- Trang 1: Tổng quan -->
+    <section class="view active" id="view-overview">
+      <div class="view-header">
+        <h2>Tổng quan</h2>
+        <p>Tổng quan pin, hướng di chuyển và số điểm cảnh báo hiện tại</p>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <p class="label">Dung lượng pin robot</p>
+          <div class="value"><span id="batteryVal">--</span><span class="unit">%</span></div>
+          <div class="battery-container">
+            <div class="battery-bar"><div class="battery-fill" id="batteryFill"></div></div>
+          </div>
+          <p class="sub" id="batteryStatus">Điện áp: -- V</p>
+        </div>
+
+        <div class="card">
+          <p class="label">Điểm phát hiện sâu bệnh</p>
+          <div class="value"><span id="diseaseCount">0</span><span class="unit">điểm</span></div>
+          <p class="sub" id="diseaseDetail">Trên bản đồ sâu bệnh + khuyến nghị</p>
+        </div>
+
+        <div class="card">
+          <p class="label">Hướng di chuyển (GY-85)</p>
+          <div class="compass">
+            <div class="compass-dial"><div class="compass-needle" id="needle"></div></div>
+            <div>
+              <div class="value" style="font-size:32px"><span id="heading">--</span><span class="unit">°</span></div>
+              <p class="sub" id="tilt" style="margin-top:6px">Nghiêng: X -- · Y -- (g)</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <p class="label">Cảnh báo thổ nhưỡng</p>
+          <div class="value"><span id="soilWarningCount">0</span><span class="unit">điểm</span></div>
+          <p class="sub" id="soilWarningDetail">Trên bản đồ thổ nhưỡng + dự đoán AI và học sâu LSTM</p>
+        </div>
+
+        <div class="card">
+          <p class="label">Đã xử lý thuốc / phát hiện sâu bệnh</p>
+          <div class="value"><span id="sprayedVal">0</span><span class="unit">/ <span id="sickTotalVal">0</span> ô</span></div>
+          <p class="sub" id="sprayedDetail">Số ô đã được phun thuốc trên tổng số ô phát hiện bệnh</p>
+        </div>
+
+        <!-- Thẻ điều khiển lượt chạy phun thuốc trên trang Tổng quan -->
+        <div class="card card-ai-highlight" id="overviewPumpCard">
+          <div class="card-tag-pill">Điều Khiển Phun</div>
+          <p class="label">Chạy phun thuốc (robot dừng ở ô có bệnh)</p>
+          <div class="value" style="font-size: 22px; font-weight: 700;" id="overviewPumpStatus">CHƯA CHẠY</div>
+          <p class="sub" id="overviewPumpMode">Chế độ: Tự động (Auto) · Robot dừng ở ô có bệnh và tự bật relay phun bên có bệnh</p>
+
+          <div class="pump-mode-toggle" style="margin-top:10px;">
+            <span class="mode-label">Quyết định:</span>
+            <div class="toggle-switch-group">
+              <button class="btn-toggle active" id="ovBtnModeAuto" onclick="setPumpMode('auto')">🤖 Tự Động</button>
+              <button class="btn-toggle" id="ovBtnModeManual" onclick="setPumpMode('manual')">🖐️ Thủ Công</button>
+            </div>
+          </div>
+          <div class="manual-pump-actions" id="ovManualPumpActions" style="margin-top:8px;">
+            <button class="btn-pump-action btn-pump-on mission-start-btn">Bắt đầu chạy phun</button>
+            <button class="btn-pump-action btn-pump-off mission-stop-btn" disabled>Dừng robot</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Trang 2: Bản đồ sâu bệnh + khuyến nghị AI -->
+    <section class="view" id="view-health">
+      <div class="view-header">
+        <h2>Bản đồ sâu bệnh + khuyến nghị</h2>
+        <p>Mỗi ô là 1 mét robot đã đi qua trên luống — bấm vào ô để xem ảnh bên trái / bên phải và khuyến nghị xử lý. Trong lượt chạy phun, robot dừng ở từng ô có bệnh và tự bật relay phun bên có bệnh (đổi sang Thủ công nếu muốn tự bấm)</p>
+      </div>
+
+      <div class="map-panel">
+        <div class="mission-controls">
+          <button class="btn-pump-action btn-pump-on mission-start-btn">Bắt đầu chạy phun</button>
+          <button class="btn-pump-action btn-pump-off mission-stop-btn" disabled>Dừng robot</button>
+          <span class="mission-status-text">CHƯA CHẠY</span>
+        </div>
+        <div class="grid-scroll">
+          <div class="grid-container dense" id="healthGrid"></div>
+        </div>
+        <div class="legend">
+          <div class="legend-item"><div class="legend-box healthy"></div> Khỏe mạnh</div>
+          <div class="legend-item"><div class="legend-box sick"></div> Nhiễm bệnh</div>
+          <div class="legend-item"><span style="color:var(--warn); font-weight:800;">T · P</span> Bên trái / phải có bệnh, chưa phun</div>
+          <div class="legend-item"><span style="color:var(--ok); font-weight:800;">✓</span> Đã phun thuốc</div>
+          <div class="legend-item"><div class="legend-box skipped"></div> Đã bỏ qua, chưa phun</div>
+          <div class="legend-item"><div class="legend-box robot"></div> Vị trí robot (nhấp nháy: đang dừng ở ô có bệnh)</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Trang 3: Bản đồ thổ nhưỡng + dự đoán AI và học sâu LSTM -->
+    <section class="view" id="view-soil">
+      <div class="view-header">
+        <h2>Bản đồ thổ nhưỡng + dự đoán AI và học sâu LSTM</h2>
+        <p>Độ ẩm, nhiệt độ, đạm, lân, kali đo được và dự báo LSTM tại từng vị trí trên luống — mỗi ô là 2 mét</p>
+      </div>
+
+      <div class="map-panel">
+        <div class="grid-scroll">
+          <div class="grid-container" id="soilGrid"></div>
+        </div>
+        <div class="legend">
+          <div class="legend-item"><div class="legend-box healthy"></div> Bình thường</div>
+          <div class="legend-item"><div class="legend-box warning"></div> Bất thường</div>
+          <div class="legend-item"><div class="legend-box danger"></div> Nguy hiểm</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Trang 4: Biểu đồ chỉ số đất theo thời gian -->
+    <section class="view" id="view-ai-trend">
+      <div class="view-header">
+        <h2>Biểu đồ chỉ số đất theo thời gian</h2>
+        <p>Mỗi thanh là 1 luống — hiện giá trị trung bình nhiệt độ, độ ẩm, N, P, K. Bấm vào thanh để xem biến thiên trung bình của luống theo thời gian đo</p>
+      </div>
+
+      <div class="map-panel">
+        <div class="row-bars" id="trendRows"></div>
+        <div class="legend">
+          <div class="legend-item"><div class="legend-box healthy"></div> Bình thường</div>
+          <div class="legend-item"><div class="legend-box warning"></div> Bất thường</div>
+          <div class="legend-item"><div class="legend-box danger"></div> Nguy hiểm</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Trang 5: Dữ liệu gần đây -->
+    <section class="view" id="view-history">
+      <div class="view-header">
+        <h2>Dữ liệu gần đây</h2>
+        <p>Số điểm bệnh và cảnh báo thổ nhưỡng tích lũy theo thời gian</p>
+      </div>
+
+      <div class="table-panel">
+        <table id="dataTable">
+          <thead>
+            <tr>
+              <th>Thời gian</th>
+              <th>Điểm phát hiện bệnh</th>
+              <th>Điểm cảnh báo thổ nhưỡng</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody">
+            <tr><td colspan="3" class="empty-note">Chưa nhận được dữ liệu từ ESP32...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Trang 6: Dự báo AI & Học sâu LSTM -->
+    <section class="view" id="view-lstm">
+      <div class="view-header view-header-lstm">
+        <div>
+          <div class="tag-row">
+            <span class="badge-tag">🌱 ROBOTAGRI</span>
+            <span class="badge-tag sub-tag">AI Smart Agriculture Monitoring System</span>
+          </div>
+          <h2>Dự báo Độ ẩm & Học sâu Chuỗi Thời gian LSTM</h2>
+          <p>Mô hình mạng nơ-ron hồi quy LSTM phân tích 24 bước thời gian quá khứ (Độ ẩm, Nhiệt độ, N-P-K) để dự báo độ ẩm đất tương lai và ra quyết định tưới tiêu thông minh</p>
+        </div>
+        <div class="lstm-top-actions">
+          <button class="btn-demo-sim" id="btnToggleSim" title="Bật/tắt chạy dữ liệu mẫu trực quan theo thời gian thực">
+            <span class="sim-pulse-dot"></span>
+            <span id="btnToggleSimText">Tạm dừng mô phỏng (Demo)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Khối 4 thẻ hàng đầu theo đúng mẫu giao diện ảnh media_1789651477628.png -->
+      <div class="grid-lstm-top">
+        <div class="card-lstm">
+          <div class="lstm-card-header">
+            <svg class="lstm-icon icon-water" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+            <span class="lstm-card-title">ĐỘ ẨM ĐẤT</span>
+          </div>
+          <div class="lstm-card-value text-water"><span id="lstmMdtVal">56.70</span> <span class="unit">%</span></div>
+          <p class="lstm-card-sub">Cảm biến SM3001B thời gian thực</p>
+        </div>
+
+        <div class="card-lstm">
+          <div class="lstm-card-header">
+            <svg class="lstm-icon icon-temp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>
+            <span class="lstm-card-title">NHIỆT ĐỘ ĐẤT</span>
+          </div>
+          <div class="lstm-card-value text-temp"><span id="lstmTempVal">28.30</span> <span class="unit">°C</span></div>
+          <p class="lstm-card-sub">Điều kiện sinh trưởng rễ thuận lợi</p>
+        </div>
+
+        <div class="card-lstm">
+          <div class="lstm-card-header">
+            <svg class="lstm-icon icon-ai" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><line x1="8" y1="16" x2="8" y2="16"/><line x1="16" y1="16" x2="16" y2="16"/></svg>
+            <span class="lstm-card-title">LSTM DỰ ĐOÁN</span>
+          </div>
+          <div class="lstm-card-value text-ai"><span id="lstmPredVal">56.14</span> <span class="unit">%</span></div>
+          <p class="lstm-card-sub" id="lstmPredDelta">Chênh lệch: -0.56% so với mẫu trước</p>
+        </div>
+
+        <div class="card-lstm">
+          <div class="lstm-card-header">
+            <svg class="lstm-icon icon-decision" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span class="lstm-card-title">AI DECISION</span>
+          </div>
+          <div class="lstm-card-value text-decision" id="lstmDecisionVal">DO AM BINH THUONG</div>
+          <p class="lstm-card-sub" id="lstmDecisionSub">Vùng an toàn (40% - 80%)</p>
+        </div>
+      </div>
+
+      <!-- Thẻ Máy bơm & Trạng thái MQTT theo đúng mẫu ảnh -->
+      <div class="card-pump-bar">
+        <div class="pump-info-col">
+          <div class="pump-title-row">
+            <svg class="pump-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+            <span class="pump-label">MÁY BƠM</span>
+          </div>
+          <div class="pump-status-badge status-off" id="lstmPumpBadge">OFF</div>
+        </div>
+
+        <div class="pump-controls-col">
+          <div class="pump-mode-toggle">
+            <span class="mode-label">Quyết định:</span>
+            <div class="toggle-switch-group">
+              <button class="btn-toggle active" id="btnModeAuto" onclick="setPumpMode('auto')">🤖 Tự Động</button>
+              <button class="btn-toggle" id="btnModeManual" onclick="setPumpMode('manual')">🖐️ Thủ Công</button>
+            </div>
+          </div>
+          <div class="manual-pump-actions" id="manualPumpActions">
+            <button class="btn-pump-action btn-pump-on mission-start-btn">Bắt đầu chạy phun</button>
+            <button class="btn-pump-action btn-pump-off mission-stop-btn" disabled>Dừng robot</button>
+          </div>
+        </div>
+
+        <div class="mqtt-meta-col">
+          <div class="meta-item"><span class="meta-label">MQTT Status:</span> <span class="meta-val meta-online" id="lstmMqttStatus">ONLINE</span></div>
+          <div class="meta-item"><span class="meta-label">Topic:</span> <code class="meta-val meta-topic">robotagri/ai</code></div>
+          <div class="meta-item"><span class="meta-label">Telemetry:</span> <code class="meta-val meta-topic">robotagri4/data</code></div>
+        </div>
+      </div>
+
+      <!-- Biểu đồ kép: Độ ẩm thực tế và LSTM dự đoán -->
+      <div class="chart-lstm-panel">
+        <div class="chart-panel-header">
+          <div>
+            <h3 class="chart-panel-title">📊 Độ ẩm và LSTM dự đoán</h3>
+            <p class="chart-panel-desc">Biểu đồ đối sánh chuỗi thời gian giữa Độ ẩm cảm biến thực tế (%) và Giá trị dự báo từ mạng nơ-ron LSTM (%)</p>
+          </div>
+          <div class="chart-legend-custom">
+            <span class="legend-badge leg-actual"><span class="leg-color leg-actual-color"></span> Độ ẩm thực tế</span>
+            <span class="legend-badge leg-pred"><span class="leg-color leg-pred-color"></span> LSTM Dự đoán</span>
+            <span class="legend-badge leg-zone"><span class="leg-color leg-zone-color"></span> Ngưỡng an toàn (40% - 80%)</span>
+          </div>
+        </div>
+        <div class="chart-canvas-wrap">
+          <canvas id="chart-lstm-dual"></canvas>
+        </div>
+      </div>
+
+      <!-- Đánh giá Dinh dưỡng Thổ nhưỡng & Khuyến nghị Bón phân N-P-K -->
+      <div class="npk-recommend-panel">
+        <div class="chart-panel-header">
+          <div>
+            <h3 class="chart-panel-title">🧪 Đánh giá Dinh dưỡng Thổ nhưỡng & Khuyến nghị AI (N-P-K)</h3>
+            <p class="chart-panel-desc">Phân tích đa lượng N-P-K từ cảm biến quang phổ RS485 và tính toán tự động lượng phân bón, lượng nước cần cấp</p>
+          </div>
+        </div>
+
+        <div class="grid-npk-cards">
+          <!-- Đạm N -->
+          <div class="card-npk">
+            <div class="npk-card-top">
+              <div class="npk-badge badge-n">N</div>
+              <div>
+                <h4 class="npk-title">Nitơ (Đạm)</h4>
+                <p class="npk-desc">Hỗ trợ sinh trưởng thân, cành và tán lá xanh</p>
+              </div>
+            </div>
+            <div class="npk-val-row">
+              <span class="npk-val" id="npkNVal">130.5</span>
+              <span class="npk-unit">mg/kg</span>
+              <span class="npk-status-pill status-optimal" id="npkNStatus">Tối ưu</span>
+            </div>
+            <div class="npk-progress-bar">
+              <div class="npk-progress-fill fill-n" id="npkNBar" style="width: 65%;"></div>
+            </div>
+            <div class="npk-range-labels">
+              <span>0</span>
+              <span>Ngưỡng chuẩn: 100 - 150 mg/kg</span>
+              <span>250</span>
+            </div>
+          </div>
+
+          <!-- Lân P -->
+          <div class="card-npk">
+            <div class="npk-card-top">
+              <div class="npk-badge badge-p">P</div>
+              <div>
+                <h4 class="npk-title">Photpho (Lân)</h4>
+                <p class="npk-desc">Kích thích bộ rễ phát triển và phân hóa mầm hoa</p>
+              </div>
+            </div>
+            <div class="npk-val-row">
+              <span class="npk-val" id="npkPVal">54.2</span>
+              <span class="npk-unit">mg/kg</span>
+              <span class="npk-status-pill status-optimal" id="npkPStatus">Tối ưu</span>
+            </div>
+            <div class="npk-progress-bar">
+              <div class="npk-progress-fill fill-p" id="npkPBar" style="width: 60%;"></div>
+            </div>
+            <div class="npk-range-labels">
+              <span>0</span>
+              <span>Ngưỡng chuẩn: 40 - 70 mg/kg</span>
+              <span>120</span>
+            </div>
+          </div>
+
+          <!-- Kali K -->
+          <div class="card-npk">
+            <div class="npk-card-top">
+              <div class="npk-badge badge-k">K</div>
+              <div>
+                <h4 class="npk-title">Kali (K)</h4>
+                <p class="npk-desc">Tăng cường quang hợp, cứng cây và tích đường quả</p>
+              </div>
+            </div>
+            <div class="npk-val-row">
+              <span class="npk-val" id="npkKVal">158.0</span>
+              <span class="npk-unit">mg/kg</span>
+              <span class="npk-status-pill status-optimal" id="npkKStatus">Tối ưu</span>
+            </div>
+            <div class="npk-progress-bar">
+              <div class="npk-progress-fill fill-k" id="npkKBar" style="width: 70%;"></div>
+            </div>
+            <div class="npk-range-labels">
+              <span>0</span>
+              <span>Ngưỡng chuẩn: 130 - 200 mg/kg</span>
+              <span>300</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Khung kết luận Khuyến nghị Hành động -->
+        <div class="recommendation-action-box">
+          <div class="rec-action-item">
+            <div class="rec-action-icon water-icon">💧</div>
+            <div class="rec-action-text">
+              <h5 class="rec-action-title">Khuyến nghị Lượng Nước Tưới: <span id="recWaterVolume">0 Lít / m²</span></h5>
+              <p class="rec-action-desc" id="recWaterDesc">Độ ẩm đất hiện tại đang đạt 56.70% (nằm trong khoảng tối ưu 40% - 80%). Không cần kích hoạt hệ thống tưới.</p>
+            </div>
+          </div>
+          <div class="rec-action-item">
+            <div class="rec-action-icon fert-icon">🌾</div>
+            <div class="rec-action-text">
+              <h5 class="rec-action-title">Khuyến nghị Phân bón N-P-K: <span id="recFertilizerTitle">Cân bằng dinh dưỡng ổn định</span></h5>
+              <p class="rec-action-desc" id="recFertilizerDesc">Hàm lượng N, P, K trong đất đều đạt chỉ số sinh trưởng tốt. Duy trì chế độ canh tác hiện tại, chưa cần bổ sung phân bón hóa học.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Góc Học Sâu: Deep Learning Studio (Kiến trúc & Huấn luyện) -->
+      <div class="dl-studio-panel">
+        <div class="chart-panel-header">
+          <div>
+            <h3 class="chart-panel-title">🧠 Deep Learning Studio — Kiến trúc Mạng Nơ-ron Hồi Quy LSTM</h3>
+            <p class="chart-panel-desc">Trực quan hóa mô hình huấn luyện từ file <code>train_lstm.py</code> với chuỗi đầu vào 24 bước thời gian và 5 đặc trưng</p>
+          </div>
+          <div class="model-meta-pills">
+            <span class="meta-pill">TensorFlow / Keras</span>
+            <span class="meta-pill">Optimizer: Adam</span>
+            <span class="meta-pill">Loss: MSE</span>
+            <span class="meta-pill">Window: 24 Time Steps</span>
+          </div>
+        </div>
+
+        <div class="dl-content-grid">
+          <!-- Sơ đồ tầng mạng -->
+          <div class="nn-architecture-box">
+            <h4 class="box-subtitle">Cấu trúc 5 Tầng Học Sâu (Model Summary)</h4>
+            <div class="nn-flow">
+              <div class="nn-layer-node layer-input">
+                <div class="node-title">Input Layer</div>
+                <div class="node-shape">Shape: (24, 5)</div>
+                <div class="node-detail">24 time-steps · [Moisture, Soil_Temp, N, P, K]</div>
+              </div>
+              <div class="nn-flow-arrow">↓</div>
+              <div class="nn-layer-node layer-lstm">
+                <div class="node-title">LSTM Layer 1 (64 Units)</div>
+                <div class="node-shape">Output: (24, 64) · return_sequences=True</div>
+                <div class="node-detail">Trích xuất đặc trưng chuỗi thời gian dài + Dropout(0.2)</div>
+              </div>
+              <div class="nn-flow-arrow">↓</div>
+              <div class="nn-layer-node layer-lstm">
+                <div class="node-title">LSTM Layer 2 (32 Units)</div>
+                <div class="node-shape">Output: (32) · return_sequences=False</div>
+                <div class="node-detail">Nén biểu diễn thời gian + Dropout(0.2) chống Overfit</div>
+              </div>
+              <div class="nn-flow-arrow">↓</div>
+              <div class="nn-layer-node layer-dense">
+                <div class="node-title">Dense Layer (16 Units)</div>
+                <div class="node-shape">Activation: ReLU</div>
+                <div class="node-detail">Phi tuyến hóa và ánh xạ đặc trưng ẩn</div>
+              </div>
+              <div class="nn-flow-arrow">↓</div>
+              <div class="nn-layer-node layer-output">
+                <div class="node-title">Output Layer (1 Unit)</div>
+                <div class="node-shape">Linear Activation</div>
+                <div class="node-detail">Dự báo độ ẩm đất thời điểm kế tiếp t+1 (%)</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Biểu đồ Loss trong quá trình huấn luyện -->
+          <div class="loss-chart-box">
+            <h4 class="box-subtitle">Đường cong Huấn Luyện (Training & Validation Loss)</h4>
+            <div class="loss-chart-wrap">
+              <canvas id="chart-lstm-loss"></canvas>
+            </div>
+            <div class="loss-metrics-summary">
+              <div class="metric-chip"><span class="chip-label">Final Train MSE:</span> <strong class="chip-val">0.0018</strong></div>
+              <div class="metric-chip"><span class="chip-label">Final Val MSE:</span> <strong class="chip-val">0.0024</strong></div>
+              <div class="metric-chip"><span class="chip-label">MAE:</span> <strong class="chip-val">±1.12%</strong></div>
+              <div class="metric-chip"><span class="chip-label">EarlyStopping:</span> <strong class="chip-val">Epoch 38/50</strong></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- POPUP MODAL THÔNG TIN CHI TIẾT (bệnh cây / thổ nhưỡng) -->
+<div class="modal-overlay" id="infoModal" onclick="if(event.target === this) closeModal()">
+  <div class="modal-box" id="infoModalBox">
+    <div class="modal-header">
+      <h3 id="modalTitle">Chi tiết vị trí</h3>
+      <button class="modal-close" onclick="closeModal()">×</button>
+    </div>
+    <div class="modal-body" id="modalBody">
+      <!-- Nội dung được tự động chèn bằng JavaScript -->
+    </div>
+  </div>
+</div>
+
+<!-- POPUP MODAL BIỂU ĐỒ HỌC SÂU LSTM & CHỈ SỐ N-P-K CHI TIẾT -->
+<div class="modal-overlay" id="lstmDetailModal" onclick="if(event.target === this) closeLstmDetailModal()">
+  <div class="modal-box modal-box-lstm-detail" id="lstmDetailModalBox">
+    <div class="modal-header">
+      <div style="display:flex; align-items:center; gap:12px;">
+        <button class="btn-modal-back" onclick="backToSoilModal()" title="Quay lại chi tiết thổ nhưỡng">← Quay lại</button>
+        <h3 id="lstmDetailModalTitle">Biểu đồ Chuỗi Thời Gian LSTM</h3>
+      </div>
+      <button class="modal-close" onclick="closeLstmDetailModal()">×</button>
+    </div>
+    <div class="modal-body lstm-detail-modal-body">
+      <!-- 2 Bảng Biểu đồ riêng biệt: Độ ẩm đất và Nhiệt độ đất -->
+      <div class="lstm-charts-grid">
+        <!-- Bảng 1: Biểu đồ Độ ẩm đất (%) -->
+        <div class="lstm-chart-box">
+          <div class="lstm-chart-top">
+            <div>
+              <h4 class="lstm-chart-heading">💧 Độ Ẩm Đất & LSTM Dự Báo (%)</h4>
+              <p class="lstm-chart-sub">🟢 Tối ưu (40% - 80%) · 🟠 Thiếu ẩm (&lt;40%) · 🔴 Dư ẩm (&gt;80%)</p>
+            </div>
+            <div class="lstm-chart-legend">
+              <span class="leg-item"><span class="leg-dot color-moist"></span> Độ ẩm</span>
+              <span class="leg-item"><span class="leg-dot color-pred"></span> LSTM Dự đoán</span>
+            </div>
+          </div>
+          <div class="lstm-canvas-container">
+            <canvas id="chart-lstm-modal-moisture"></canvas>
+          </div>
+        </div>
+
+        <!-- Bảng 2: Biểu đồ Nhiệt độ đất (°C) -->
+        <div class="lstm-chart-box">
+          <div class="lstm-chart-top">
+            <div>
+              <h4 class="lstm-chart-heading">🌡️ Nhiệt Độ Đất & Dự Đoán (°C)</h4>
+              <p class="lstm-chart-sub">🟢 Thuận lợi (20°C - 35°C) · 🔵 Lạnh (&lt;20°C) · 🔴 Nóng (&gt;35°C)</p>
+            </div>
+            <div class="lstm-chart-legend">
+              <span class="leg-item"><span class="leg-dot color-temp"></span> Nhiệt độ</span>
+              <span class="leg-item"><span class="leg-dot color-temp-pred"></span> Dự đoán</span>
+            </div>
+          </div>
+          <div class="lstm-canvas-container">
+            <canvas id="chart-lstm-modal-temp"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3 ô thông số N-P-K đổi màu theo ngưỡng -->
+      <div class="npk-summary-box">
+        <h4 class="npk-section-title">🧪 3 Chỉ Số Dinh Dưỡng Thổ Nhưỡng (N - P - K)</h4>
+        <div class="grid-npk-modal" id="npkModalGrid">
+          <!-- Render động qua JavaScript -->
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- POPUP MODAL BIỂU ĐỒ CHỈ SỐ THEO THỜI GIAN -->
+<div class="modal-overlay" id="chartModal" onclick="if(event.target === this) closeChartModal()">
+  <div class="modal-box modal-box-wide">
+    <div class="modal-header">
+      <h3 id="chartModalTitle">Chỉ số theo thời gian</h3>
+      <button class="modal-close" onclick="closeChartModal()">×</button>
+    </div>
+    <div class="modal-body chart-modal-body" id="chartModalBody">
+      <p class="empty-note" id="chartEmptyNote" style="display:none; grid-column:1/-1;">Ô này chưa tích lũy đủ dữ liệu theo thời gian (cần ít nhất 2 lần đo) — đợi robot đi qua vị trí này thêm vài lần rồi mở lại.</p>
+      <div class="chart-block"><p class="chart-title">Độ ẩm đất (%)</p><canvas id="chart-moisture"></canvas></div>
+      <div class="chart-block"><p class="chart-title">Nhiệt độ đất (°C)</p><canvas id="chart-temp"></canvas></div>
+      <div class="chart-block"><p class="chart-title">Đạm — N (mg/kg)</p><canvas id="chart-n"></canvas></div>
+      <div class="chart-block"><p class="chart-title">Lân — P (mg/kg)</p><canvas id="chart-p"></canvas></div>
+      <div class="chart-block"><p class="chart-title">Kali — K (mg/kg)</p><canvas id="chart-k"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.3.4/mqtt.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="script.js"></script>
+</body>
+</html>
